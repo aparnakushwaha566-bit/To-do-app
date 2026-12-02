@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>To-Do List</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app-card">
+    <header class="app-header">
+      <div class="header-title-group">
+        <h1>To-Do List</h1>
+        <p class="subtitle">Organize tasks, priorities, and deadlines</p>
+      </div>
+      <button type="button" id="export-btn" class="btn btn-secondary">Export .txt</button>
+    </header>
+
+    <div id="reminder-banners" class="reminder-banners" aria-live="polite"></div>
+    <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+    <form id="add-form" class="add-form">
+      <div class="add-row-primary">
+        <input
+          type="text"
+          id="task-title-input"
+          class="field-input"
+          placeholder="Add a new task..."
+          aria-label="Task title"
+          autocomplete="off"
+        >
+        <button type="submit" id="add-btn" class="btn btn-primary">Add</button>
+      </div>
+
+      <div class="add-row-options">
+        <label class="option-group">
+          <span>Category</span>
+          <select id="category-select" class="field-select" aria-label="Task category">
+            <option value="Task">Task</option>
+            <option value="Study">Study</option>
+            <option value="Travel">Travel</option>
+            <option value="Work">Work</option>
+            <option value="Personal">Personal</option>
+          </select>
+        </label>
+
+        <label class="option-group">
+          <span>Priority</span>
+          <select id="priority-select" class="field-select" aria-label="Task priority">
+            <option value="High">High</option>
+            <option value="Medium" selected>Medium</option>
+            <option value="Low">Low</option>
+          </select>
+        </label>
+
+        <label class="option-group">
+          <span>Due date</span>
+          <input
+            type="datetime-local"
+            id="due-date-input"
+            class="field-input field-datetime"
+            aria-label="Due date and time"
+          >
+        </label>
+      </div>
+    </form>
+
+    <section class="category-section" aria-label="Categories">
+      <div class="category-header">
+        <span class="category-heading">Categories</span>
+        <div class="category-add-group">
+          <input
+            type="text"
+            id="new-category-input"
+            class="field-input category-new-input"
+            placeholder="New category..."
+            maxlength="30"
+            aria-label="New category name"
+          >
+          <button type="button" id="add-category-btn" class="btn btn-secondary btn-compact">Add Category</button>
+        </div>
+      </div>
+      <div id="category-pills" class="category-pills" role="tablist" aria-label="Filter by category"></div>
+    </section>
+
+    <section class="toolbar" aria-label="Filter, search, and sort controls">
+      <div class="filter-tabs" role="tablist" aria-label="Filter tasks">
+        <button type="button" class="filter-tab active" data-filter="all" role="tab" aria-selected="true">All</button>
+        <button type="button" class="filter-tab" data-filter="active" role="tab" aria-selected="false">Active</button>
+        <button type="button" class="filter-tab" data-filter="completed" role="tab" aria-selected="false">Completed</button>
+      </div>
+
+      <div class="toolbar-right">
+        <input
+          type="search"
+          id="search-input"
+          class="field-input search-input"
+          placeholder="Search tasks..."
+          aria-label="Search tasks"
+        >
+        <select id="sort-select" class="field-select sort-select" aria-label="Sort tasks">
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="due">Due Date</option>
+          <option value="custom">Custom Order</option>
+        </select>
+      </div>
+    </section>
+
+    <ul id="task-list" class="task-list" aria-live="polite"></ul>
+
+    <footer class="app-footer">
+      <span id="task-counter" class="task-counter">0 tasks left</span>
+      <button type="button" id="clear-completed-btn" class="btn btn-secondary">Clear Completed</button>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
