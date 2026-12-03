@@ -1,4 +1,5 @@
 (function () {
+  const TASKS_STORAGE_KEY = 'todo_static_tasks_v1';
   const SORT_STORAGE_KEY = 'todo_express_sort_mode';
   const CATEGORIES_STORAGE_KEY = 'todo_express_categories';
   const DEFAULT_CATEGORIES = ['Task', 'Study', 'Travel', 'Work', 'Personal'];
@@ -21,7 +22,7 @@
   const reminderBannersEl = document.getElementById('reminder-banners');
   const errorBannerEl = document.getElementById('error-banner');
 
-  let tasks = [];
+  let tasks = loadTasks();
   let categories = loadCategories();
   let currentCategory = 'all';
   let currentFilter = 'all';
@@ -32,9 +33,61 @@
   let audioContext = null;
 
   // Tracks task IDs that have already triggered an alert in this session
-  const alertedTaskIds = new Set();
+  const alertedTaskIds = new Set(
+    tasks.filter((task) => task.reminded).map((task) => task.id)
+  );
 
   sortSelect.value = sortMode;
+  categories = mergeCategories(
+    categories,
+    tasks.map((task) => task.category || 'Task')
+  );
+  saveCategories();
+
+  /**
+   * Load tasks from browser localStorage so tasks persist across refreshes.
+   */
+  function loadTasks() {
+    try {
+      const raw = localStorage.getItem(TASKS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  /**
+   * Save tasks array to browser localStorage.
+   */
+  function saveTasks() {
+    try {
+      localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    } catch (err) {
+      showError('Could not save tasks to browser storage.');
+    }
+  }
+
+  function loadSortMode() {
+    try {
+      const saved = localStorage.getItem(SORT_STORAGE_KEY);
+      if (saved === 'newest' || saved === 'oldest' || saved === 'due' || saved === 'custom') {
+        return saved;
+      }
+    } catch (err) {
+      // Ignore storage access errors
+    }
+    return 'newest';
+  }
+
+  function saveSortMode(mode) {
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, mode);
+    } catch (err) {
+      // Ignore storage access errors
+    }
+  }
 
   function loadCategories() {
     try {
@@ -70,6 +123,23 @@
       }
     });
     return merged;
+  }
+
+  function generateId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function showError(message) {
+    if (!message) {
+      errorBannerEl.hidden = true;
+      errorBannerEl.textContent = '';
+      return;
+    }
+    errorBannerEl.textContent = message;
+    errorBannerEl.hidden = false;
   }
 
   function renderCategoryControls() {
@@ -121,68 +191,6 @@
       });
       categoryPillsEl.appendChild(pill);
     });
-  }
-
-  function loadSortMode() {
-    try {
-      const saved = localStorage.getItem(SORT_STORAGE_KEY);
-      if (saved === 'newest' || saved === 'oldest' || saved === 'due' || saved === 'custom') {
-        return saved;
-      }
-    } catch (err) {
-      // Ignore storage access errors
-    }
-    return 'newest';
-  }
-
-  function saveSortMode(mode) {
-    try {
-      localStorage.setItem(SORT_STORAGE_KEY, mode);
-    } catch (err) {
-      // Ignore storage access errors
-    }
-  }
-
-  function showError(message) {
-    if (!message) {
-      errorBannerEl.hidden = true;
-      errorBannerEl.textContent = '';
-      return;
-    }
-    errorBannerEl.textContent = message;
-    errorBannerEl.hidden = false;
-  }
-
-  async function apiRequest(url, options) {
-    const response = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      ...options
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(data.error || 'Request failed.');
-    }
-    return data;
-  }
-
-  async function fetchTasks() {
-    try {
-      showError('');
-      const data = await apiRequest('/api/tasks');
-      tasks = Array.isArray(data) ? data : [];
-      const taskCategories = tasks.map((task) => task.category || 'Task');
-      categories = mergeCategories(categories, taskCategories);
-      saveCategories();
-      tasks.forEach((task) => {
-        if (task.reminded) {
-          alertedTaskIds.add(task.id);
-        }
-      });
-      renderCategoryControls();
-      render();
-    } catch (err) {
-      showError('Could not load tasks from the server.');
-    }
   }
 
   // Unlock Web Audio API on first user interaction so scheduled reminders can beep
@@ -258,9 +266,9 @@
    * Reminder check: runs every minute, finds tasks that have a due date,
    * are not done, and have not already triggered an alert. Plays a short
    * Web Audio beep, shows a notification banner with the task name, and
-   * persists reminded: true to the server so each task alerts only once.
+   * persists reminded: true in localStorage so each task alerts only once.
    */
-  async function checkDueReminders() {
+  function checkDueReminders() {
     const now = Date.now();
     const dueTasks = tasks.filter((task) => {
       if (task.done || task.reminded || alertedTaskIds.has(task.id) || !task.dueDate) {
@@ -274,19 +282,13 @@
 
     playReminderBeep();
 
-    for (const task of dueTasks) {
+    dueTasks.forEach((task) => {
       alertedTaskIds.add(task.id);
       task.reminded = true;
       showReminderBanner(task.title);
-      try {
-        await apiRequest('/api/tasks/' + encodeURIComponent(task.id), {
-          method: 'PUT',
-          body: JSON.stringify({ reminded: true })
-        });
-      } catch (err) {
-        // Keep reminded flag in memory even if the background sync fails
-      }
-    }
+    });
+
+    saveTasks();
 
     if (!editingTaskId) {
       render();
@@ -391,23 +393,10 @@
       checkbox.className = 'task-checkbox';
       checkbox.checked = Boolean(task.done);
       checkbox.setAttribute('aria-label', 'Mark task as completed');
-      checkbox.addEventListener('change', async () => {
-        const nextDone = checkbox.checked;
-        task.done = nextDone;
+      checkbox.addEventListener('change', () => {
+        task.done = checkbox.checked;
+        saveTasks();
         render();
-        try {
-          showError('');
-          const updated = await apiRequest('/api/tasks/' + encodeURIComponent(task.id), {
-            method: 'PUT',
-            body: JSON.stringify({ done: nextDone })
-          });
-          Object.assign(task, updated);
-          render();
-        } catch (err) {
-          task.done = !nextDone;
-          render();
-          showError(err.message);
-        }
       });
 
       const body = document.createElement('div');
@@ -423,7 +412,7 @@
         let cancelled = false;
         let finished = false;
 
-        const commitEdit = async () => {
+        const commitEdit = () => {
           if (finished) return;
           finished = true;
 
@@ -436,28 +425,11 @@
           const trimmed = editInput.value.trim();
           editingTaskId = null;
 
-          if (!trimmed || trimmed === task.title) {
-            render();
-            return;
+          if (trimmed && trimmed !== task.title) {
+            task.title = trimmed;
+            saveTasks();
           }
-
-          const previousTitle = task.title;
-          task.title = trimmed;
           render();
-
-          try {
-            showError('');
-            const updated = await apiRequest('/api/tasks/' + encodeURIComponent(task.id), {
-              method: 'PUT',
-              body: JSON.stringify({ title: trimmed })
-            });
-            Object.assign(task, updated);
-            render();
-          } catch (err) {
-            task.title = previousTitle;
-            render();
-            showError(err.message);
-          }
         };
 
         editInput.addEventListener('keydown', (e) => {
@@ -519,19 +491,12 @@
       deleteBtn.className = 'task-delete-btn';
       deleteBtn.textContent = 'Delete';
       deleteBtn.setAttribute('aria-label', 'Delete task');
-      deleteBtn.addEventListener('click', async () => {
-        try {
-          showError('');
-          await apiRequest('/api/tasks/' + encodeURIComponent(task.id), {
-            method: 'DELETE'
-          });
-          tasks = tasks.filter((item) => item.id !== task.id);
-          if (editingTaskId === task.id) editingTaskId = null;
-          renderCategoryControls();
-          render();
-        } catch (err) {
-          showError(err.message);
-        }
+      deleteBtn.addEventListener('click', () => {
+        tasks = tasks.filter((item) => item.id !== task.id);
+        if (editingTaskId === task.id) editingTaskId = null;
+        saveTasks();
+        renderCategoryControls();
+        render();
       });
 
       li.addEventListener('dragstart', (e) => {
@@ -563,7 +528,7 @@
         li.classList.remove('drag-over-top', 'drag-over-bottom');
       });
 
-      li.addEventListener('drop', async (e) => {
+      li.addEventListener('drop', (e) => {
         e.preventDefault();
         const sourceId =
           draggedTaskId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
@@ -587,26 +552,12 @@
           ordered.splice(targetIndex, 0, movedTask);
         }
 
-        const previousTasks = tasks.slice();
         tasks = ordered;
         sortMode = 'custom';
         sortSelect.value = 'custom';
         saveSortMode('custom');
+        saveTasks();
         render();
-
-        try {
-          showError('');
-          const savedOrder = await apiRequest('/api/tasks/reorder', {
-            method: 'PUT',
-            body: JSON.stringify({ ids: ordered.map((item) => item.id) })
-          });
-          tasks = savedOrder;
-          render();
-        } catch (err) {
-          tasks = previousTasks;
-          render();
-          showError(err.message);
-        }
       });
 
       li.addEventListener('dragend', () => {
@@ -624,7 +575,7 @@
     updateFooterState();
   }
 
-  addForm.addEventListener('submit', async (e) => {
+  addForm.addEventListener('submit', (e) => {
     e.preventDefault();
     unlockAudio();
 
@@ -635,26 +586,26 @@
       return;
     }
 
-    try {
-      showError('');
-      const created = await apiRequest('/api/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          category: categorySelect.value || 'Task',
-          priority: prioritySelect.value,
-          dueDate: dueDateInput.value || null
-        })
-      });
-      tasks.unshift(created);
-      titleInput.value = '';
-      dueDateInput.value = '';
-      titleInput.focus();
-      renderCategoryControls();
-      render();
-    } catch (err) {
-      showError(err.message);
-    }
+    showError('');
+    const newTask = {
+      id: generateId(),
+      title: title,
+      category: categorySelect.value || 'Task',
+      priority: prioritySelect.value || 'Medium',
+      dueDate: dueDateInput.value || null,
+      done: false,
+      reminded: false,
+      createdAt: Date.now()
+    };
+
+    tasks.unshift(newTask);
+    saveTasks();
+
+    titleInput.value = '';
+    dueDateInput.value = '';
+    titleInput.focus();
+    renderCategoryControls();
+    render();
   });
 
   filterTabs.forEach((tab) => {
@@ -680,20 +631,11 @@
     render();
   });
 
-  clearCompletedBtn.addEventListener('click', async () => {
-    try {
-      showError('');
-      const result = await apiRequest('/api/tasks/completed', {
-        method: 'DELETE'
-      });
-      tasks = Array.isArray(result.tasks)
-        ? result.tasks
-        : tasks.filter((task) => !task.done);
-      renderCategoryControls();
-      render();
-    } catch (err) {
-      showError(err.message);
-    }
+  clearCompletedBtn.addEventListener('click', () => {
+    tasks = tasks.filter((task) => !task.done);
+    saveTasks();
+    renderCategoryControls();
+    render();
   });
 
   function handleAddCategory() {
@@ -757,5 +699,5 @@
   setInterval(checkDueReminders, 60000);
 
   renderCategoryControls();
-  fetchTasks();
+  render();
 })();
